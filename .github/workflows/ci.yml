@@ -1,0 +1,76 @@
+name: HelpDesk - Validacao
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: helpdesk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validacao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restaurar cache Maven
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: helpdesk-maven-v3-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+      - name: Compilar e baixar dependencias
+        id: build
+        shell: bash
+        run: |
+          for tentativa in 1 2 3; do
+            echo "Tentativa $tentativa de 3"
+            if mvn -B -U -DskipTests package; then
+              exit 0
+            fi
+            if [ "$tentativa" -lt 3 ]; then sleep 60; fi
+          done
+          exit 1
+      - name: Testes da API
+        id: api
+        run: mvn -B verify
+      - name: Salvar cache Maven
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository
+          key: helpdesk-maven-v3-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+      - name: Configurar Node.js
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias JavaScript
+        id: npm
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm install
+      - name: Instalar Chromium
+        id: chromium
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        run: npx playwright install --with-deps chromium
+      - name: Testes do navegador
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        run: npm test
+      - name: Publicar relatorios Java
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-java
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+      - name: Publicar relatorios Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-navegador
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
