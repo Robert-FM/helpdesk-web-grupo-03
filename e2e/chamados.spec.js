@@ -1,0 +1,2 @@
+const {test,expect}=require('@playwright/test');
+test('G3 resolver e reabrir',async({page})=>{await page.goto('/');const linha=page.locator('#lista tr').filter({hasText:'Ana'});await linha.getByRole('button',{name:'Resolver',exact:true}).click();await expect(linha.getByRole('button',{name:'Reabrir'})).toBeVisible();await linha.getByRole('button',{name:'Reabrir'}).click();await expect(linha.getByRole('button',{name:'Resolver',exact:true})).toBeVisible();});
